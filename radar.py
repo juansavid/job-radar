@@ -231,6 +231,10 @@ def match_circle(job, config):
             continue
         if requires == "betting" and not has_term(text, config["betting_terms"]):
             continue
+        if requires == "digital" and job.tag not in ("adtech", "digital") and not has_term(
+            text, config["adtech_terms"] + config["digital_terms"]
+        ):
+            continue
         return circle
     return None
 
@@ -262,23 +266,35 @@ def job_id(job):
     return hashlib.sha1(normalized.encode()).hexdigest()[:16]
 
 
-def evaluate(jobs, config, now=None):
-    """Filtra y puntúa. Si una oferta aparece en varias fuentes, se queda con la de mayor puntaje."""
+def evaluate(jobs, config, now=None, stats=None):
+    """Filtra y puntúa. Si una oferta aparece en varias fuentes, se queda con la de mayor puntaje.
+
+    Si se pasa un dict en stats, cuenta cuántas ofertas se descartaron por cada motivo.
+    """
     now = now or datetime.now(timezone.utc)
+    stats = {} if stats is None else stats
     best = {}
+
+    def drop(reason):
+        stats[reason] = stats.get(reason, 0) + 1
+
     for job in jobs:
         posted = parse_date(job.posted)
         if posted and (now - posted).days > config["max_age_days"]:
+            drop("antigua")
             continue
         circle = match_circle(job, config)
         if not circle:
+            drop("título")
             continue
         fit = classify_location(job.location, job.description)
         if not fit:
+            drop("ubicación")
             continue
         alerts = alerts_for(job, fit, config)
         score = score_job(job, circle, fit, alerts, config)
         if score < config["min_score"]:
+            drop("puntaje bajo")
             continue
         row = {
             "Encontrada": now.date().isoformat(),
@@ -365,7 +381,11 @@ def save_to_sheet(rows, summary_headers, summary_values, config):
             value_input_option="RAW",
         )
     summary_values[2:] = recount(new, summary_headers, config) + [summary_values[-1]]
-    worksheet(config["summary_tab"], summary_headers).append_row(summary_values, value_input_option="RAW")
+    summary = worksheet(config["summary_tab"], summary_headers)
+    if summary.row_values(1) != summary_headers:
+        # Si se agregó un círculo, actualiza los encabezados para que la fila nueva quede alineada.
+        summary.update([summary_headers], "A1")
+    summary.append_row(summary_values, value_input_option="RAW")
     return len(new)
 
 
@@ -400,8 +420,10 @@ def main():
     if len(errors) == total_sources:
         sys.exit("Fallaron todas las fuentes; no se guardó nada.")
 
-    rows = evaluate(jobs, config)
+    stats = {}
+    rows = evaluate(jobs, config, stats=stats)
     print(f"\nAnalizadas: {len(jobs)} | Coinciden: {len(rows)} | Fuentes con error: {len(errors)}")
+    print("Descartadas por: " + ", ".join(f"{reason} {count}" for reason, count in stats.items()))
     if args.dry_run:
         for row in rows[:40]:
             print(f"{row['Puntaje']:>3} | {row['Círculo']} | {row['Empresa']} | {row['Puesto']} | {row['Encaje']} | {row['Link']}")

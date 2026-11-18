@@ -53,6 +53,21 @@ class CircleTests(unittest.TestCase):
         rows = evaluate([job("Strategy & Operations Manager", "Remote")], CONFIG, NOW)
         self.assertEqual(len(rows), 1)
 
+    def test_account_management_needs_digital_context(self):
+        self.assertIsNone(match_circle(job("Account Manager", description="Industrial pumps."), CONFIG))
+        match = match_circle(job("Account Manager", description="Grow our e-commerce clients."), CONFIG)
+        self.assertIn("Account Management", match["name"])
+        match = match_circle(job("Senior Account Manager", tag="digital"), CONFIG)
+        self.assertIn("Account Management", match["name"])
+
+    def test_account_executive_still_excluded(self):
+        self.assertIsNone(match_circle(job("Account Executive", tag="digital"), CONFIG))
+
+    def test_drop_reasons_are_counted(self):
+        stats = {}
+        evaluate([job("Chef"), job("Ad Operations Manager", "Toronto, Canada")], CONFIG, NOW, stats)
+        self.assertEqual(stats, {"título": 1, "ubicación": 1})
+
     def test_non_operations_roles_are_excluded(self):
         self.assertIsNone(match_circle(job("Frontend Engineer, Ads Campaign Manager"), CONFIG))
         self.assertIsNone(match_circle(job("Senior Product Manager, Retail Media"), CONFIG))

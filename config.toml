@@ -22,6 +22,7 @@ search_terms = [
   "sales operations",
   "strategy and operations",
   "bizops",
+  "account manager",
 ]
 
 # Páginas de empleo. tag = "adtech" da contexto publicitario a todas sus ofertas.
@@ -77,7 +78,12 @@ adtech_terms = [
   "ad tech", "adtech", "programmatic", "publisher", "publishers", "advertisers",
   "advertising", "ssp", "dsp", "google ad manager", "ad network",
 ]
-betting_terms = ["sports betting", "sportsbook", "igaming", "i-gaming", "casino", "betting", "affiliate"]
+# Contexto digital para roles que, sin él, serían demasiado genéricos (Account Management).
+digital_terms = [
+  "digital media", "media", "marketplace", "e-commerce", "ecommerce", "saas", "fintech",
+  "mobile app", "digital",
+]
+betting_terms =["sports betting", "sportsbook", "igaming", "i-gaming", "casino", "betting", "affiliate"]
 
 # El primer círculo que coincide es el que se asigna.
 [[circles]]
@@ -129,6 +135,15 @@ titles = [
   "strategy & ops", "strategy and ops", "sales operations", "sales ops",
   "commercial operations", "partnerships operations", "partner operations",
   "vendor manager", "vendor management",
+]
+
+[[circles]]
+name = "5. Account Management digital"
+base = 35
+requires = "digital"
+titles = [
+  "account manager", "account management", "client success manager",
+  "client services manager", "partner manager", "partnerships manager",
 ]
 
 # Puntos extra si el aviso menciona estas habilidades (máximo 30 en total).
