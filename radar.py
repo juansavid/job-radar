@@ -210,8 +210,15 @@ def classify_location(location, description=""):
     return None if RESTRICTED.search(description) else "Revisar"
 
 
+def without_exceptions(title, config):
+    """Quita del título las frases permitidas antes de revisar las exclusiones."""
+    for phrase in config.get("exclude_exceptions", []):
+        title = re.sub(rf"(?<!\w){re.escape(phrase)}(?!\w)", " ", title, flags=re.IGNORECASE)
+    return title
+
+
 def match_circle(job, config):
-    if has_term(job.title, config["exclude_titles"]):
+    if has_term(without_exceptions(job.title, config), config["exclude_titles"]):
         return None
     text = f"{job.title} {job.description}"
     for circle in config["circles"]:

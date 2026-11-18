@@ -40,6 +40,19 @@ class CircleTests(unittest.TestCase):
         self.assertIsNone(match_circle(job("Revenue Operations Manager"), CONFIG))
         self.assertIsNone(match_circle(job("Account Executive, AdTech"), CONFIG))
 
+    def test_sales_and_strategy_operations_are_included(self):
+        for title in ["Sales Operations Manager", "Associate Sales Operations Manager",
+                      "Strategy & Operations", "Strategy and Ops Lead", "BizOps Analyst"]:
+            self.assertIn("Operaciones generales", match_circle(job(title), CONFIG)["name"], title)
+
+    def test_sales_operations_exception_is_narrow(self):
+        self.assertIsNone(match_circle(job("Sales Operations Engineer"), CONFIG))
+        self.assertIsNone(match_circle(job("Sales Manager, Business Operations"), CONFIG))
+
+    def test_strategy_operations_passes_with_remote_location(self):
+        rows = evaluate([job("Strategy & Operations Manager", "Remote")], CONFIG, NOW)
+        self.assertEqual(len(rows), 1)
+
     def test_non_operations_roles_are_excluded(self):
         self.assertIsNone(match_circle(job("Frontend Engineer, Ads Campaign Manager"), CONFIG))
         self.assertIsNone(match_circle(job("Senior Product Manager, Retail Media"), CONFIG))
