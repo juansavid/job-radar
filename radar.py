@@ -28,11 +28,22 @@ ARGENTINA = ["argentina", "buenos aires", "caba"]
 LATAM = ["latam", "latin america", "south america", "latinoamerica", "latinoamérica", "américa latina"]
 GLOBAL = ["worldwide", "anywhere", "global", "work from anywhere"]
 AMBIGUOUS_WORDS = {"remote", "remoto", "hybrid", "home", "wfh", "americas", "from", "work"}
+REGIONS = (
+    r"(u\.?s\.?a?\b|united states|canada|uk\b|united kingdom|europe|eu\b|emea\b|apac\b|"
+    r"north america|india\b|australia\b|germany\b|brazil\b|brasil\b|mexico\b|méxico\b)"
+)
 RESTRICTED = re.compile(
-    r"(must|need to|required to|should)\s+(be\s+)?(based|located|reside|live)\s+in\s+(the\s+)?"
-    r"(u\.?s\.?a?\b|united states|canada|uk\b|united kingdom|europe|eu\b)"
-    r"|authori[sz]ed to work in (the\s+)?(u\.?s\.?\b|united states|canada|uk\b)"
-    r"|\b(us|usa|u\.s\.)[- ]only\b",
+    r"(must|need to|required to|should)\s+(be\s+)?(based|located|reside|live)\s+in\s+(the\s+)?" + REGIONS
+    + r"|(open to|for|hiring)\s+(candidates|applicants|people)\s+(who are\s+)?"
+    r"(based|located|residing|living)\s+in\s+(the\s+)?" + REGIONS
+    + r"|authori[sz]ed to work in (the\s+)?(u\.?s\.?\b|united states|canada|uk\b)"
+    + r"|\b" + REGIONS + r"(\s*(and|&|or|/)\s*(the\s+)?" + REGIONS + r")?\s*[- ]?only\b",
+    re.IGNORECASE,
+)
+# Regiones en el título, como "Account Manager, EMEA" o "(US)".
+TITLE_REGIONS = re.compile(
+    r"(?<!\w)(emea|apac|amer|anz|dach|nordics|benelux|na|north america|us|usa|u\.s\.|uk|"
+    r"europe|canada|india|brazil|brasil|mexico|méxico|germany|france|spain|japan)(?!\w)",
     re.IGNORECASE,
 )
 
@@ -122,12 +133,28 @@ def fetch_ashby(company):
     return jobs
 
 
+def get_json_retry(url, attempts=3):
+    """Reintenta errores temporales, para que una búsqueda caída no anule toda la fuente."""
+    for attempt in range(attempts):
+        try:
+            return get_json(url)
+        except Exception:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(2 * (attempt + 1))
+
+
 def fetch_himalayas(terms, pages=2):
-    jobs = []
+    jobs, failed = [], 0
     for term in terms:
         for page in range(1, pages + 1):
             query = urllib.parse.urlencode({"q": term, "page": page})
-            results = get_json(f"https://himalayas.app/jobs/api/search?{query}").get("jobs", [])
+            try:
+                results = get_json_retry(f"https://himalayas.app/jobs/api/search?{query}").get("jobs", [])
+            except Exception as error:
+                failed += 1
+                print(f"Himalayas: falló la búsqueda '{term}' ({error})", file=sys.stderr)
+                break
             for job in results:
                 low, high = job.get("minSalary"), job.get("maxSalary")
                 salary = ""
@@ -142,6 +169,33 @@ def fetch_himalayas(terms, pages=2):
             if len(results) < 20:
                 break
             time.sleep(0.3)
+    if failed and not jobs:
+        raise RuntimeError(f"fallaron todas las búsquedas ({failed})")
+    return jobs
+
+
+def fetch_getonbrd(terms):
+    """Get on Board, filtrado a ofertas abiertas a candidatos en Argentina."""
+    jobs, seen = [], set()
+    for term in terms:
+        query = urllib.parse.urlencode({"query": term, "per_page": 50, "country_code": "AR", "expand": '["company"]'})
+        for item in get_json_retry(f"https://www.getonbrd.com/api/v0/search/jobs?{query}").get("data", []):
+            if item["id"] in seen:
+                continue
+            seen.add(item["id"])
+            attributes = item["attributes"]
+            company = ((attributes.get("company") or {}).get("data") or {}).get("attributes") or {}
+            low, high = attributes.get("min_salary"), attributes.get("max_salary")
+            salary = f"{low or '?'}-{high or '?'} USD por mes" if low or high else ""
+            description = " ".join(
+                clean_html(attributes.get(field)) for field in ("description", "functions", "desirable")
+            )
+            jobs.append(Job(
+                "Get on Board", company.get("name", ""), attributes.get("title", ""), "Argentina (Get on Board)",
+                (item.get("links") or {}).get("public_url", ""), description, salary=salary,
+                posted=attributes.get("published_at"),
+            ))
+        time.sleep(0.3)
     return jobs
 
 
@@ -196,18 +250,25 @@ def has_term(text, terms):
     return any(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text, re.IGNORECASE) for term in terms)
 
 
-def classify_location(location, description=""):
-    """Devuelve Argentina, LATAM, Global o Revisar; None si el puesto no se puede tomar."""
+def classify_location(location, description="", title=""):
+    """Devuelve Argentina, LATAM, Global o Revisar; None si el puesto no se puede tomar.
+
+    Si la ubicación nombra Argentina, se confía en ella. Si no, el título y la descripción
+    pueden restringir lo que el portal publica como "Anywhere" o "LATAM".
+    """
     if has_term(location, ARGENTINA):
         return "Argentina"
-    if has_term(location, LATAM):
-        return "LATAM"
-    if has_term(location, GLOBAL):
-        return "Global"
-    words = set(re.findall(r"[^\W\d_]+", location.lower()))
-    if words - AMBIGUOUS_WORDS:
+    if TITLE_REGIONS.search(title) and not has_term(title, ARGENTINA + LATAM):
         return None
-    return None if RESTRICTED.search(description) else "Revisar"
+    if has_term(location, LATAM):
+        fit = "LATAM"
+    elif has_term(location, GLOBAL):
+        fit = "Global"
+    elif set(re.findall(r"[^\W\d_]+", location.lower())) - AMBIGUOUS_WORDS:
+        return None
+    else:
+        fit = "Revisar"
+    return None if RESTRICTED.search(description) else fit
 
 
 def without_exceptions(title, config):
@@ -287,7 +348,10 @@ def evaluate(jobs, config, now=None, stats=None):
         if not circle:
             drop("título")
             continue
-        fit = classify_location(job.location, job.description)
+        if has_term(f"{job.title} {job.description}", config.get("sales_exclude", [])):
+            drop("ventas")
+            continue
+        fit = classify_location(job.location, job.description, job.title)
         if not fit:
             drop("ubicación")
             continue
@@ -325,6 +389,7 @@ def collect(config):
         ("Remote OK", fetch_remoteok),
         ("Jobicy", fetch_jobicy),
         ("We Work Remotely", fetch_weworkremotely),
+        ("Get on Board", lambda: fetch_getonbrd(config["search_terms"])),
     ]
     by_ats = {"greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby}
     for company in config["companies"]:

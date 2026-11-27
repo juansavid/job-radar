@@ -43,7 +43,6 @@ companies = [
   { name = "OpenX", ats = "lever", slug = "openx", tag = "adtech" },
   { name = "Raptive", ats = "ashby", slug = "raptive", tag = "adtech" },
   { name = "Permutive", ats = "ashby", slug = "permutive", tag = "adtech" },
-  { name = "Aditude", ats = "ashby", slug = "aditude", tag = "adtech" },
   { name = "Vox Media", ats = "greenhouse", slug = "voxmedia", tag = "digital" },
   { name = "Tripadvisor", ats = "greenhouse", slug = "tripadvisor", tag = "digital" },
   { name = "Duolingo", ats = "greenhouse", slug = "duolingo", tag = "digital" },
@@ -67,6 +66,12 @@ exclude_titles = [
 # Frases que no se excluyen aunque contengan una palabra de exclude_titles
 # (por ejemplo, "sales operations" a pesar de "sales").
 exclude_exceptions = ["sales operations", "sales ops"]
+
+# Frases que confirman un puesto de ventas: la oferta se descarta.
+sales_exclude = [
+  "this is a sales role", "quota-carrying", "quota carrying", "carry a quota", "carries a quota",
+  "sales quota", "close new business", "closing new business", "closing deals", "close deals",
+]
 
 # Avisos de que un puesto puede tener objetivos comerciales.
 sales_alerts = ["quota", "upsell", "up-sell", "renewals", "new business", "commission"]

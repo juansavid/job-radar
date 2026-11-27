@@ -30,6 +30,26 @@ class LocationTests(unittest.TestCase):
         self.assertIsNone(classify_location("Toronto, Canada"))
         self.assertIsNone(classify_location("Remote", "You must be based in the United States."))
 
+    def test_description_overrides_anywhere(self):
+        description = "This role is open to candidates based in US and Canada only."
+        self.assertIsNone(classify_location("Anywhere in the World", description))
+        self.assertIsNone(classify_location("Remote - LATAM", "US and Canada only."))
+
+    def test_region_in_title_is_rejected(self):
+        self.assertIsNone(classify_location("Anywhere in the World", title="Sr Account Manager, EMEA"))
+        self.assertIsNone(classify_location("Anywhere in the World", title="Account Manager, AMER (Remote)"))
+        self.assertEqual(classify_location("Remote", title="Ad Ops Manager, LATAM"), "Revisar")
+        self.assertEqual(classify_location("Buenos Aires", title="Account Manager, EMEA"), "Argentina")
+
+
+class SalesTests(unittest.TestCase):
+    def test_confirmed_sales_roles_are_dropped(self):
+        stats = {}
+        rows = evaluate([job("Technical Account Manager", tag="adtech", description="This is a sales role.")],
+                        CONFIG, NOW, stats)
+        self.assertEqual(rows, [])
+        self.assertEqual(stats, {"ventas": 1})
+
 
 class CircleTests(unittest.TestCase):
     def test_core_role(self):
